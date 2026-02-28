@@ -63,7 +63,6 @@ except Exception as e:
     
 #     except Exception as e:
 #         # This catches the error and shows it in the browser/Swagger instead of a 500
-
 #         return {"status": "Error", "message": str(e)}
 
 import pandas as pd # Add this import at the top
