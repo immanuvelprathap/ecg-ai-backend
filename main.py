@@ -20,47 +20,88 @@ try:
 except Exception as e:
     print(f"=> FATAL ERROR: Could not load model: {e}")
 
+# @app.post("/predict")
+# async def predict(file: UploadFile = File(...)):
+#     try:
+#         # 1. Load the raw data from the pickle file
+#         file_bytes = await file.read()
+#         raw_data = pickle.loads(file_bytes)
+        
+#         # 2. BULLETPROOF SANITATION:
+#         # Convert to a completely flat 1D array first to clear any "ragged" sub-lists
+#         flat_data = np.array(raw_data).flatten()
+        
+#         # Parity Check: If the total size is odd (like 5523), 
+#         # we MUST remove the last element to make it even (5522)
+#         if flat_data.size % 2 != 0:
+#             flat_data = flat_data[:-1]
+            
+#         # Reshape into the [Length, 2] format the model weights expect
+#         data_array = flat_data.reshape(-1, 2).astype(np.float32)
+
+#         # 3. CONVERT TO TENSOR
+#         # Input shape for LSTM: [Sequence_Length, Batch_Size, Feature_Size]
+#         # Our target: [N, 1, 2]
+#         input_seq = torch.from_numpy(data_array).unsqueeze(1).contiguous()
+        
+#         with torch.no_grad():
+#             hidden = model.init_hidden(1)
+#             output, _ = model(input_seq, hidden)
+        
+#         # 4. DIAGNOSTIC MATH (MSE)
+#         # We compare the input to the model's "reconstruction"
+#         error = np.mean((input_seq.numpy() - output.numpy())**2)
+        
+#         # Clinical Thresholding
+#         status = "Anomaly Detected (PVC)" if error > 0.05 else "Normal Rhythm"
+        
+#         return {
+#             "status": status, 
+#             "score": float(error),
+#             "data_points_processed": len(data_array)
+#         }
+    
+#     except Exception as e:
+#         # This catches the error and shows it in the browser/Swagger instead of a 500
+
+#         return {"status": "Error", "message": str(e)}
+
+import pandas as pd # Add this import at the top
+
 @app.post("/predict")
 async def predict(file: UploadFile = File(...)):
     try:
-        # 1. Load the raw data from the pickle file
         file_bytes = await file.read()
-        raw_data = pickle.loads(file_bytes)
         
-        # 2. BULLETPROOF SANITATION:
-        # Convert to a completely flat 1D array first to clear any "ragged" sub-lists
-        flat_data = np.array(raw_data).flatten()
+        # 1. DETECT FILE TYPE
+        if file.filename.endswith('.pkl'):
+            raw_data = pickle.loads(file_bytes)
+            flat_data = np.array(raw_data).flatten()
         
-        # Parity Check: If the total size is odd (like 5523), 
-        # we MUST remove the last element to make it even (5522)
+        elif file.filename.endswith('.csv'):
+            # Convert bytes to string buffer and read with pandas
+            df = pd.read_csv(io.BytesIO(file_bytes))
+            # Assume first two columns are our data
+            flat_data = df.values.flatten()
+            
+        else:
+            return {"status": "Error", "message": "Unsupported file format. Use .pkl or .csv"}
+
+        # 2. BULLETPROOF SANITATION (Same as before)
         if flat_data.size % 2 != 0:
             flat_data = flat_data[:-1]
             
-        # Reshape into the [Length, 2] format the model weights expect
         data_array = flat_data.reshape(-1, 2).astype(np.float32)
 
-        # 3. CONVERT TO TENSOR
-        # Input shape for LSTM: [Sequence_Length, Batch_Size, Feature_Size]
-        # Our target: [N, 1, 2]
+        # 3. RUN LSTM INFERENCE (Same as before)
         input_seq = torch.from_numpy(data_array).unsqueeze(1).contiguous()
-        
         with torch.no_grad():
-            hidden = model.init_hidden(1)
-            output, _ = model(input_seq, hidden)
+            output, _ = model(input_seq, model.init_hidden(1))
         
-        # 4. DIAGNOSTIC MATH (MSE)
-        # We compare the input to the model's "reconstruction"
         error = np.mean((input_seq.numpy() - output.numpy())**2)
-        
-        # Clinical Thresholding
         status = "Anomaly Detected (PVC)" if error > 0.05 else "Normal Rhythm"
         
-        return {
-            "status": status, 
-            "score": float(error),
-            "data_points_processed": len(data_array)
-        }
+        return {"status": status, "score": float(error)}
     
     except Exception as e:
-        # This catches the error and shows it in the browser/Swagger instead of a 500
         return {"status": "Error", "message": str(e)}
